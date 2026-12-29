@@ -93,7 +93,7 @@ if command -v chainctl >/dev/null 2>&1; then
     fail=1
   fi
 else
-  echo "chainctl: NOT FOUND. Tag, digest, and org lookups need it. Install instructions for the user: https://edu.chainguard.dev/platform/chainctl-usage/how-to-install-chainctl/"
+  echo "chainctl: NOT FOUND. Tag, digest, and org lookups need it. Install instructions for the user: https://www.chainguard.dev/docs/platform/chainctl-usage/how-to-install-chainctl"
   fail=1
 fi
 

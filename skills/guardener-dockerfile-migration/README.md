@@ -14,7 +14,7 @@ run writes the report with the reasons and leaves the draft as
   (install: https://docs.docker.com/get-docker/). Docker is required;
   Podman is not supported in this version.
 - `chainctl`, logged in with `chainctl auth login`, which is interactive
-  (install: https://edu.chainguard.dev/platform/chainctl-usage/how-to-install-chainctl/)
+  (install: https://www.chainguard.dev/docs/platform/chainctl-usage/how-to-install-chainctl)
 - `timeout` — GNU coreutils or BusyBox; on macOS `brew install coreutils`
   provides it as `gtimeout`. Without it the scripts run docker without a
   time bound and preflight says so.
@@ -28,12 +28,28 @@ their agent to. Without `syft` the pinned scanner container is used.
 
 ## Install
 
+Clone this repository, then copy the skill's directory into your agent's
+skills directory. For Claude Code, that directory is `.claude/skills` in a
+project, or `~/.claude/skills` to make the skill available in every
+project.
+
 ```sh
-chainctl skills install skills.cgr.dev/chainguard/chainguard-dev/guardener-dockerfile-migration:latest
+git clone https://github.com/chainguard-dev/cg-skills
 ```
 
-For local development, copy this directory into your agent's skills
-directory instead.
+From the root of the repository that holds your Dockerfile:
+
+```sh
+mkdir -p .claude/skills
+cp -R PATH_TO_CLONE/skills/guardener-dockerfile-migration .claude/skills/
+```
+
+Replace `PATH_TO_CLONE` with the path to your clone. Start a new agent
+session so that it loads the skill.
+
+If your organization reviews skills before engineers use them, or does not
+allow access to GitHub, copy the directory into an internal Git repository
+or your own registry and install it from there.
 
 ## Layout
 
