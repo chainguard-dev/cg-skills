@@ -79,7 +79,7 @@ if command -v chainctl >/dev/null 2>&1; then
             echo "organizations visible to this identity:"
             echo "$orgs" | sed 's/^/  /'
           else
-            echo "organizations: none visible (public catalog cgr.dev/chainguard will be the default)"
+            echo "organizations: none visible (the free public catalog cgr.dev/chainguard is used only on the user's yes)"
           fi
           ;;
         *)

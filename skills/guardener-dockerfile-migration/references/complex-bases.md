@@ -33,7 +33,9 @@ migrate, and moving to a supported version fixes the migration and the
 application's maintenance story at once. Upgrading changes the application's
 dependencies, so put it to the user before acting on it. When running
 unattended, prefer any real migration path — including auto-selecting the
-upgrade — over keeping the original image.
+upgrade — over keeping the original image. The bases that path uses still
+follow the image source order in `references/from-and-registry-rules.md`:
+no free `cgr.dev/chainguard` image without the user's yes.
 
 Exception — no viable upgrade path: **decompose**. Translate the base's own
 build steps (from `docker history`) into Wolfi equivalents, layer by layer,

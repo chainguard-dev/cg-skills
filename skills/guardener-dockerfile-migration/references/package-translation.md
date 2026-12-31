@@ -11,6 +11,7 @@
 - [Name tables](#name-tables)
 - [User and group creation](#user-and-group-creation)
 - [Validating names before building](#validating-names-before-building)
+- [When apk cannot reach the package host](#when-apk-cannot-reach-the-package-host)
 - [Version pinning](#version-pinning)
 - [Language package managers](#language-package-managers)
 
@@ -175,6 +176,51 @@ to drop it, build it from source in a builder stage, or stop. If it is
 dropped, apply the internal-consistency rule: remove the earlier `ENV`,
 `ARG`, and symlink lines that existed for it, and fix or remove later lines
 that invoke it.
+
+## When apk cannot reach the package host
+
+`apk add` fetches from the hosts in the image's `/etc/apk/repositories`:
+`packages.wolfi.dev`, `packages.cgr.dev`, and `apk.cgr.dev` for a private
+APK repository. A build network that blocks them fails the line like this,
+and `scripts/apk-lookup.sh` fails the same way:
+
+```text
+WARNING: fetching https://packages.wolfi.dev/os: could not connect to server (check repositories file)
+ERROR: unable to select packages:
+  curl (no such package):
+```
+
+The package name is not the problem, so do not rename or drop the package.
+A company that pulls images through its own registry often serves packages
+through it too. Ask the user, in one message that quotes the failed line and
+the error, which address their builds use in place of each Chainguard
+package host, and whether that address needs a sign-in. Then:
+
+- **An address with no sign-in**: name it on the one command and leave
+  `/etc/apk/repositories` as it is. `--repositories-file /dev/null` makes apk
+  ignore the image's own list.
+
+  ```dockerfile
+  RUN apk add --no-cache --repositories-file /dev/null \
+          -X https://my-corp.example.io/repository/wolfi-os \
+          -X https://my-corp.example.io/repository/cgr-extras \
+          curl git
+  ```
+
+- **An address that needs a sign-in**: copy the way the repository's other
+  Dockerfiles pass it. With none to copy, mount the credential as a build
+  secret (`RUN --mount=type=secret,id=<name>`), as Chainguard's pull-through
+  guides show
+  (https://edu.chainguard.dev/chainguard/containers/registry/pull-through-guides/).
+  Never write a credential in the Dockerfile, a build argument or an ENV
+  line, and never ask the user to paste one (credential rule, SKILL.md
+  step 3). Record the `--secret` flag the build needs in the report.
+- **No such address**: the host is blocked or down. Report the error and
+  stop, as for a failed pull.
+
+Running unattended, report the error and stop. Record every proxy address
+under Warnings. The addresses are written into the Dockerfile, and a builder
+that cannot reach them needs them edited.
 
 ## Version pinning
 

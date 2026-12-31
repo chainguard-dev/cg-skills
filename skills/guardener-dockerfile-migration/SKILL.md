@@ -18,7 +18,7 @@ allowed-tools: Read, Write, Edit, Grep, Glob, Bash
 
 Migrate one Dockerfile (single or multi-stage) onto Chainguard Containers,
 and verify the result: the migrated image builds, keeps every FROM on an
-allowed Chainguard source, runs as the image's non-root user, matches the
+allowed Chainguard source, runs as the user the original runs as, matches the
 original's packages and configuration except where the report explains the
 difference, and passes functional checks. A run whose validation gate does not pass
 writes the report with the reasons and leaves the draft as
@@ -38,12 +38,12 @@ Copy this checklist into your reply and tick items as you complete them:
 - [ ] 3. Build invocation captured; original built as the baseline
 - [ ] 4. Org / mirror / FIPS / probe preferences clarified
 - [ ] 5. Working directory created outside the build context; RUN_ID minted
-- [ ] 6. File mapped: stages, package managers, referenced context files
+- [ ] 6. File mapped: stages, package managers, referenced context files, UID and GID
 - [ ] 7. Every layer translated, built, compared, and tested
 - [ ] 8. Build failures fixed with the playbook (or none occurred)
 - [ ] 9. FROM gate passed; stage-end USER verified
 - [ ] 10. Final validation gate passed (or run marked unverified)
-- [ ] 11. Report written; outputs delivered; swap only on confirmation
+- [ ] 11. Report written; outputs delivered and kept out of the image; swap only on confirmation
 ```
 
 ## The workflow
@@ -95,9 +95,36 @@ deliberately agent-neutral — any agent running this skill finds the same
 answers there. Then ask the rest together, in one message:
 
 - **Organization**: resolve from `chainctl iam organizations list`. Exactly
-  one → use it and say so. Several → list them and ask. None → use
-  `cgr.dev/chainguard` (the public catalog) and say so.
-- **External mirror**: is there a pull-through mirror prefix to prefer?
+  one → use it and say so. Several → settle it from evidence before you
+  ask: first an organization that an image address in the repository
+  names, then the only organization whose catalog has the image the
+  original's last base image maps to (`chainctl images repos list --parent
+  <org> --repo <name>`). Say which evidence chose it. Ask "which
+  organization?" only when more than one is left, and with no user to ask
+  and no saved answer, stop the run and report the list. Never offer or
+  pick `cgr.dev/chainguard` as the default answer. None → say
+  so. The run then has no organization registry, and the free public
+  catalog at `cgr.dev/chainguard` is not the default. It needs the user's
+  yes (hard rule 9).
+- **External mirror**: does the company pull Chainguard images through its
+  own registry or artifact manager? Settle it from evidence, in the order
+  in Which registry does this machine pull through?
+  (`references/lookup-avenues.md`), and stop at the first step that
+  answers. Only step 3 asks the user. Never read or print a credential.
+  1. A client's settings declare a mirror for `cgr.dev`: builds under that
+     client are redirected, so keep `cgr.dev` names and say so.
+  2. A company registry provably serves the organization's images, found
+     through an image address in the repository or a registry the machine
+     is signed in to: use it, and say how you found it.
+  3. The original Dockerfile pulls its own base images from a company
+     registry: ask "Your Dockerfile pulls its base images from X. Do your
+     builds pull Chainguard images through it too? If so, paste the
+     address of one image as your builds pull it." Work the pattern out of
+     that address and check one image through it. With no user to ask,
+     keep `cgr.dev` names and make this the first line of the report's
+     Warnings.
+  4. None of these: the run has no mirror. Do not ask. Image references
+     start at `cgr.dev/<organization>`.
 - **FIPS**: are FIPS images required? (FIPS variants carry a `-fips`
   suffix, e.g. `python-fips`.)
 - **Probes**: run app startup and HTTP probes during validation? Binary and
@@ -118,6 +145,14 @@ and build with `-f` pointing there. A working file inside the context gets
 swept up by `COPY . .` — it contaminates the migrated image, invalidates the
 comparison, and busts Docker's layer cache on every edit. Nothing is written
 beside the original until step 11, and the original file is never edited.
+
+Save a listing of the build context's files in that directory now. Delivery
+lists the context again and compares the two, so a log or draft this run
+left in the context is found before it reaches an image:
+
+```sh
+(cd <context> && find . -path ./.git -prune -o -type f -print | sort) > "$workdir/context-before.txt"
+```
 
 If the original Dockerfile has a sibling `<name>.dockerignore`, copy it
 beside each temporary Dockerfile under the matching name
@@ -146,9 +181,19 @@ needs. Note any `pip`, `npm`, or `mvn` usage: the report gets a one-line
 pointer to Chainguard Libraries for those (see
 `references/package-translation.md`).
 
+Record the UID and GID the original runs as, and whether it starts under an
+assigned UID, per Keep the original's UID and GID in
+`references/users-entrypoints-paths.md`. The migration keeps both.
+
 If a base image is a deep stack with no one-line equivalent (ros,
 tensorflow, a vendor image), plan the stage with
 `references/complex-bases.md` before translating line by line.
+
+List what the running container needs from its image, per The shipped stage
+takes the non-dev image in `references/from-and-registry-rules.md`. The list
+decides whether the stage the Dockerfile ships can leave the `-dev` image.
+When it cannot, ask the user before building whether to ship that stage on
+`-dev`.
 
 ### 7. Migrate layer by layer, in order, per stage
 
@@ -156,14 +201,20 @@ For each instruction, using `references/from-and-registry-rules.md`,
 `references/package-translation.md`, and
 `references/users-entrypoints-paths.md`:
 
-- **FROM**: pick the target image and tag per the registry rules. On the
+- **FROM**: pick the target image and tag per the registry rules, and take
+  it from the first source that has it: the mirror, then
+  `cgr.dev/<organization>`, then a free `cgr.dev/chainguard` image only
+  after you ask the user and the user says yes (hard rule 9). The stage
+  the Dockerfile ships takes the non-dev tag. When it has RUN lines, split
+  it into a `-dev` build stage and a non-dev stage, unless the running
+  container needs what only `-dev` has. On the
   public catalog, when the original pins a version whose major.minor does not
   match the purpose-built image's `latest`, ask the user to choose between
   purpose-built `latest` (accepting the version drift) and `wolfi-base` plus
-  the versioned apk package (no drift); running unattended, take `wolfi-base`
-  plus the versioned apk package — a migration must not change the runtime
-  version without consent. Confirm the image exists and get its digest via
-  the avenues in `references/lookup-avenues.md` — a pinned original, or a
+  the versioned apk package (no drift) — a migration must not change the
+  runtime version without consent. Before you write the line, confirm the
+  reference exists in that source and get its digest via the no-pull
+  avenues in `references/lookup-avenues.md` — a pinned original, or a
   digest opt-in from the clarify step, means the FROM is pinned to that
   digest (hard rule 8), and the report records it either way; pull it
   (`timeout -k 30 600 docker pull <image>`) and record
@@ -172,12 +223,15 @@ For each instruction, using `references/from-and-registry-rules.md`,
 - **RUN**: translate the package manager; validate every package name with
   `scripts/apk-lookup.sh` before building; drop `ca-certificates`; wrap
   root-needing RUNs in `USER root` … `USER <image user>` in the same block.
+  In the final stage, return to the original's UID and GID instead.
   If a package is dropped, apply the internal-consistency rule.
-- **COPY/ADD**: keep; fix ownership for the non-root user; remap
+- **COPY/ADD**: keep; fix ownership for the non-root user, except where the
+  original sets ownership itself (Keep the original's UID and GID); remap
   postgres-family init-script paths. For a `COPY --from`, `RUN --mount`
   with a `from=` source, or ADD that names an external image, look up the
-  Chainguard image of the same name first (`chainctl images tags list
-  --public --repo NAME`, or the organization catalog) and migrate the
+  Chainguard image of the same name first, in the same source order (the
+  mirror, then the organization catalog, then `chainctl images tags list
+  --public --repo NAME` and the user's yes), and migrate the
   source when one exists, reporting it as a mapping; when none exists,
   keep the line, and the report names it with the linkage warning from
   the artifact-copy rule in `references/from-and-registry-rules.md`.
@@ -203,9 +257,18 @@ Details, including what not to build for: `references/validation-and-report.md`.
 
 Use `references/build-fix-playbook.md`: read the error and its surrounding
 log, apply the matching fix, rebuild. A pull or auth failure is reported to
-the user — it is never solved by switching to another registry.
+the user — it is never solved by switching to another registry. For a
+refused sign-in, give the user the sign-in command
+(`references/from-and-registry-rules.md`, The FROM allowlist). When `apk`
+cannot reach the package host, ask the user for their package proxy
+(`references/package-translation.md`).
 
 ### 9. Gate the FROMs
+
+First read every FROM in the migrated file and confirm that each
+`cgr.dev/chainguard` reference is one the user approved in this run. The
+gate below accepts any `cgr.dev/*` reference, so it does not check the
+image source order (hard rule 9).
 
 Run `scripts/check-from-oracle.sh` on the migrated file with the captured
 platform, target, build args, build contexts, and mirror, for example:
@@ -219,9 +282,17 @@ or not, its UNVERIFIED lines go into the report's Warnings, and a
 REJECTED from it stops the run too. How to source the options (the daemon
 platform, one run per platform, `--build-platform` when cross-building)
 is in the introduction of `references/from-allowlist-constructs.md`,
-which also lists the constructs and how each check handles them. Then
-confirm every stage that used `USER root` ends with the image's user, and
-paste both result lines into your reply before proceeding.
+which also lists the constructs and how each check handles them. Paste
+both result lines into your reply before proceeding.
+
+Then read the last USER line of every stage (hard rule 4):
+
+- **Build stages**: a stage that used `USER root` ends with its image's
+  user.
+- **Final stage**: it ends with the UID and GID that step 6 recorded for
+  the original. It ends with `USER root` or `USER 0:0` only when the
+  original runs as root. When the original runs as another user, a final
+  stage that ends as root is a defect: fix it before step 10.
 
 ### 10. Validate — a hard gate
 
@@ -234,6 +305,9 @@ build, the comparisons were actually performed, every difference is resolved
 or explained, and the mandatory tests pass. A comparison that could not be
 performed fails the gate — it is not an empty diff.
 
+When the original passed the assigned-UID start in step 6, run it on the
+migrated image too (`references/users-entrypoints-paths.md`).
+
 ### 11. Report and hand over
 
 Write `migration-report.md` in the format shown in
@@ -244,7 +318,13 @@ Dockerfile-specific ignore file, deliver `Dockerfile.chainguard.dockerignore`
 beside `Dockerfile.chainguard` with the same rules, so the delivered pair
 builds with the same exclusions the original did. If step 10 did not pass,
 copy the report and `Dockerfile.chainguard.unverified` instead, say plainly
-why, and do not offer a swap.
+why, and do not offer a swap. A run that stopped before every line of the
+migrated file built delivers the report alone (Outcomes, same reference).
+
+Delivery puts these files inside the build context, so a Dockerfile that
+copies its whole directory copies them into the image. Before you copy
+anything beside the original, follow Delivered files and the image in
+`references/validation-and-report.md`.
 
 ## Hard rules
 
@@ -262,8 +342,9 @@ reference file carries the detail; the one-line forms:
    error instead; a swapped registry is a migration that silently stopped
    being one.
 3. **Emit only tested lines**: untested lines are where final builds die.
-4. **Stage-end USER invariant**: a stage that went `USER root` ends as the
-   image user, or the final image runs as root — a security regression.
+4. **Stage-end USER invariant**: a build stage that went `USER root` ends
+   as the image user, and the final stage ends as the UID and GID the
+   original runs as, root included (`references/users-entrypoints-paths.md`).
 5. **Internal consistency**: a dropped package takes its ENV, ARG, symlinks,
    and invocations with it, or the file builds and lies.
 6. **Never install ca-certificates**: the bundle is already in every
@@ -277,9 +358,17 @@ reference file carries the detail; the one-line forms:
    or are dropped with a warning
    (`references/from-and-registry-rules.md` documents the one deliberate
    deviation from Guardener here).
+9. **Free images last, and only on a yes**: take every image from the
+   mirror first, then `cgr.dev/<organization>`, then a free
+   `cgr.dev/chainguard` image only after you ask the user and the user
+   says yes. With no user to ask, stop and report the image as missing.
+   The step-9 gate does not check this
+   (`references/from-and-registry-rules.md`, Image source order).
 
 When running unattended with no user to ask, prefer any real migration path
-over keeping the original image — but the trust gate (step 2) and the swap
+over keeping the original image, except for image sources: never write a
+free `cgr.dev/chainguard` image without the user's yes (hard rule 9). The
+trust gate (step 2) and the swap
 confirmation (step 11) still require a human; without one, stop at the
 report instead of swapping files.
 
